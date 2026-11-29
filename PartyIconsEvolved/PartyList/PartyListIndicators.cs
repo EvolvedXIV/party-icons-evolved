@@ -114,6 +114,10 @@ internal sealed unsafe class PartyListIndicators : IDisposable
     private bool cursorChanged;
     private uint addonId;
 
+    /// <summary>Whether the hit window is showing the hand cursor, and whether it turned off ImGui's cursor for it.</summary>
+    private bool hitCursor;
+    private bool hitCursorFlagAdded;
+
     /// <param name="preview">Whether settings are being previewed, which shows the indicators outside a party.</param>
     public PartyListIndicators(
         PluginConfiguration config, PartyWatcher party, RoleManager roles, NameplateText text, RoleContextMenu menu,
@@ -140,6 +144,7 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreFinalize, AddonName, OnPreFinalize);
 
         try {
+            SetHitCursor(false);
             Teardown((AtkUnitBase*)Service.GameGui.GetAddonByName(AddonName).Address);
         }
         catch (Exception e) {
@@ -442,24 +447,66 @@ internal sealed unsafe class PartyListIndicators : IDisposable
     /// </summary>
     public void Draw()
     {
-        if (stage != Stage.Ready || !config.Enabled || !config.PartyListIndicators) {
-            return;
-        }
-
+        var hovered = false;
         try {
-            var mouse = ImGui.GetMousePos() - ImGuiHelpers.MainViewport.Pos;
-            foreach (var row in rows) {
-                if (row.Node != null && row.Clickable && Contains(row, mouse)) {
-                    if (NothingOfTheGameUnderMouse()) {
-                        DrawHitWindow(row);
-                    }
-
-                    return;
-                }
+            if (stage == Stage.Ready && config.Enabled && config.PartyListIndicators) {
+                hovered = DrawHitWindows();
             }
         }
         catch (Exception e) {
             Service.Log.Error(e, "Could not handle the mouse over a party list indicator");
+        }
+
+        SetHitCursor(hovered);
+    }
+
+    /// <summary>Draws the hit window for the indicator under the mouse, if any. Returns true if it is hovered.</summary>
+    private bool DrawHitWindows()
+    {
+        var mouse = ImGui.GetMousePos() - ImGuiHelpers.MainViewport.Pos;
+        foreach (var row in rows) {
+            if (row.Node != null && row.Clickable && Contains(row, mouse)) {
+                return NothingOfTheGameUnderMouse() && DrawHitWindow(row);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Shows the game's own hand cursor while the hit window is hovered. The game sets its cursor on every mouse
+    /// move and Dalamud sets ImGui's on every frame, so with both the cursor flickers between them; ImGui is told
+    /// to leave the cursor alone meanwhile.
+    /// </summary>
+    private void SetHitCursor(bool hovered)
+    {
+        var io = ImGui.GetIO();
+        if (hovered) {
+            if (!hitCursor) {
+                hitCursor = true;
+                hitCursorFlagAdded = !io.ConfigFlags.HasFlag(ImGuiConfigFlags.NoMouseCursorChange);
+            }
+
+            if (hitCursorFlagAdded) {
+                io.ConfigFlags |= ImGuiConfigFlags.NoMouseCursorChange;
+            }
+
+            Service.AddonEventManager.SetCursor(AddonCursorType.Clickable);
+            return;
+        }
+
+        if (!hitCursor) {
+            return;
+        }
+
+        if (hitCursorFlagAdded) {
+            io.ConfigFlags &= ~ImGuiConfigFlags.NoMouseCursorChange;
+        }
+
+        hitCursor = false;
+        hitCursorFlagAdded = false;
+        if (!cursorChanged) {
+            Service.AddonEventManager.ResetCursor();
         }
     }
 
@@ -490,8 +537,10 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         return hovered == null || (nint)hovered == Service.GameGui.GetAddonByName("NamePlate").Address;
     }
 
-    /// <summary>A transparent window over one indicator that takes its clicks, left or right.</summary>
-    private void DrawHitWindow(Row row)
+    /// <summary>
+    /// A transparent window over one indicator that takes its clicks, left or right. Returns true if it is hovered.
+    /// </summary>
+    private bool DrawHitWindow(Row row)
     {
         var min = row.ScreenMin + ImGuiHelpers.MainViewport.Pos;
         var size = row.ScreenMax - row.ScreenMin;
@@ -503,14 +552,13 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         using var minSize = ImRaii.PushStyle(ImGuiStyleVar.WindowMinSize, Vector2.One);
         using var border = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
 
+        var hovered = false;
         if (ImGui.Begin("##pieIndicatorHit", HitWindowFlags)) {
             // True when a button is released over it, so the whole click stays here and none of it reaches the
             // menu that opens under the mouse.
             var clicked = ImGui.InvisibleButton(
                 "##indicator", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight);
-            if (ImGui.IsItemHovered()) {
-                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            }
+            hovered = ImGui.IsItemHovered();
 
             if (clicked) {
                 var key = row.Key;
@@ -521,6 +569,7 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         }
 
         ImGui.End();
+        return hovered;
     }
 
     private byte[] TextFor(RoleIndicator indicator) =>
