@@ -58,7 +58,7 @@ are forgotten when you leave the party, or with `/pie reset`.
   and style as on the nameplates. Click one (left or right) for the same choices as *Right-click* above, in the
   game's own menu.
 - The indicators are part of the game's party list, so other windows cover them like the rest of the party list.
-  They are only shown when you are in a party, not when playing solo.
+  They are only shown when you are in a party, or while *Preview on everyone nearby* is ticked.
 - *Distance* moves them away from the party list (0 to 200); at 0 they cover the job icon.
 - Clicks on an indicator stop there and never target anything behind it. In combat they can be let through
   instead (*Ignore mouse clicks in combat*, on by default), so holding the right mouse button over an indicator
@@ -86,7 +86,8 @@ EvolvedXIV plugin, so it only has to be added once.
 | `/pie reset` | Forget all manually assigned roles      |
 
 Tick **Preview on everyone nearby** at the top of the settings window to apply your settings to every player
-around you (and yourself) while the window is open – no party needed to try things out.
+around you (and yourself) while the window is open, and to show the role indicators beside the party list – no
+party needed to try things out.
 
 Nameplates are left alone in PvP. Running this next to xivPartyIcons is not recommended, as both would edit the
 same nameplates.

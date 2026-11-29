@@ -42,7 +42,8 @@ public sealed class Plugin : IDalamudPlugin
         Nameplates = new NameplateController(Configuration, Party, Roles, Text);
         chatListener = new ChatRoleListener(Configuration, Roles);
         contextMenu = new RoleContextMenu(Configuration, Party, Roles);
-        partyListIndicators = new PartyListIndicators(Configuration, Party, Roles, Text, contextMenu);
+        partyListIndicators = new PartyListIndicators(
+            Configuration, Party, Roles, Text, contextMenu, () => Nameplates.Preview);
 
         configWindow = new ConfigWindow(this);
         windowSystem.AddWindow(configWindow);

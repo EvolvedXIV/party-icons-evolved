@@ -286,6 +286,8 @@ internal sealed class ConfigWindow : Window
         ImGui.SetNextItemWidth(ItemWidth);
         changed |= EnumCombo("Labels", ref config.RoleNaming, RoleNamings);
 
+        changed |= DrawPartyListSection();
+
         SectionHeader("Colours");
 
         foreach (var category in RoleExtensions.AllCategories) {
@@ -320,6 +322,33 @@ internal sealed class ConfigWindow : Window
         ImGui.TextDisabled("The defaults are the game's own UI colours and follow your colour theme.");
         if (config.NameColor == NameColorMode.Role) {
             ImGui.TextDisabled("These colours are also used for the name (Name colour: Role colour).");
+        }
+
+        return changed;
+    }
+
+    private bool DrawPartyListSection()
+    {
+        var changed = false;
+
+        SectionHeader("Party list");
+
+        changed |= ImGui.Checkbox("Show roles beside the party list", ref config.PartyListIndicators);
+        HelpMarker("Shows each member's role indicator to the left of their row on the party list. " +
+                   "Click one (left or right) to change that member's role.\n\n" +
+                   "Clicks on an indicator stop there, so they never target anything behind it.\n\n" +
+                   "Shown only in a party, or while \"Preview on everyone nearby\" is ticked.");
+
+        using (ImRaii.PushIndent())
+        using (ImRaii.Disabled(!config.PartyListIndicators)) {
+            changed |= ImGui.Checkbox("Ignore mouse clicks in combat", ref config.PartyListIgnoreClicksInCombat);
+            HelpMarker("In combat, left and right clicks go straight through the indicators, so holding the right " +
+                       "mouse button over one still turns the camera. Right-clicking a name on the party list " +
+                       "always works.");
+
+            ImGui.SetNextItemWidth(ItemWidth);
+            changed |= ImGui.SliderFloat("Distance##partyList", ref config.PartyListDistance, 0f, 200f, "%.0f");
+            HelpMarker("How far left of the party list the indicators sit. At 0 they cover the job icon.");
         }
 
         return changed;
@@ -360,25 +389,6 @@ internal sealed class ConfigWindow : Window
         changed |= ImGui.Checkbox("From the right-click menu", ref config.ContextMenu);
         HelpMarker("Adds \"Role Indicator\" to the menu you get when right-clicking a party member, " +
                    "in the world or on the party list.");
-
-        SectionHeader("Party list");
-
-        changed |= ImGui.Checkbox("Show roles beside the party list", ref config.PartyListIndicators);
-        HelpMarker("Shows each member's role indicator to the left of their row on the party list. " +
-                   "Click one (left or right) to change that member's role.\n\n" +
-                   "Clicks on an indicator stop there, so they never target anything behind it.");
-
-        using (ImRaii.PushIndent())
-        using (ImRaii.Disabled(!config.PartyListIndicators)) {
-            changed |= ImGui.Checkbox("Ignore mouse clicks in combat", ref config.PartyListIgnoreClicksInCombat);
-            HelpMarker("In combat, left and right clicks go straight through the indicators, so holding the right " +
-                       "mouse button over one still turns the camera. Right-clicking a name on the party list " +
-                       "always works.");
-
-            ImGui.SetNextItemWidth(ItemWidth);
-            changed |= ImGui.SliderFloat("Distance##partyList", ref config.PartyListDistance, 0f, 200f, "%.0f");
-            HelpMarker("How far left of the party list the indicators sit. At 0 they cover the job icon.");
-        }
 
         return changed;
     }
