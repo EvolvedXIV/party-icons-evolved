@@ -10,5 +10,6 @@ Record what you learn here in that skill, not in this repository.
 `scripts/make_repo_json.py` and `.github/workflows/` have template copies in that skill (`templates/`, with the
 name replaced by `MyPlugin`). Keep both in step when changing either.
 
-Releases update this plugin's entry in `repo.json` in
-[EvolvedXIV/releases](https://github.com/EvolvedXIV/releases); the workflow needs the `RELEASES_TOKEN` secret.
+The Release workflow only publishes the GitHub release here. This plugin's entry in `repo.json` in
+[EvolvedXIV/releases](https://github.com/EvolvedXIV/releases) is then committed directly (generate it with
+`scripts/make_repo_json.py`; the run summary shows the result). There is no `RELEASES_TOKEN` secret, by choice.
