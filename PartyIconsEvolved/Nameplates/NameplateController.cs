@@ -246,13 +246,14 @@ internal sealed unsafe class NameplateController : IDisposable
         uint jobId = character->CharacterData.ClassJob;
         var category = JobData.GetCategory(jobId);
 
-        var role = RoleId.None;
+        var role = RoleIndicator.None;
         if (config.ShowRoleIndicator || config.NameColor == NameColorMode.Role) {
             var key = new PlayerKey(((GameObject*)player.Address)->NameString, character->HomeWorld);
-            if (!roles.TryGetRole(key, out role) && preview && !isSelf && !isPartyMember) {
+            role = roles.GetIndicator(key);
+            if (role.IsNone && preview && !isSelf && !isPartyMember) {
                 // Bystanders have no role; show a plausible one so the preview is representative.
-                var preferred = category.PreferredRoles();
-                role = preferred.Length > 0 ? preferred[0] : RoleId.None;
+                var slots = category.GroupFor(config.RoleNaming).Slots();
+                role = slots.Length > 0 ? roles.IndicatorFor(slots[0], category) : RoleIndicator.None;
             }
         }
 
@@ -268,7 +269,7 @@ internal sealed unsafe class NameplateController : IDisposable
 
         layout.ShowIcon = config.ShowJobIcon && JobData.TryGetIcon(config.JobIconStyle, jobId, out layout.Icon);
 
-        if (config.ShowRoleIndicator && config.RoleIndicatorFloats && role != RoleId.None) {
+        if (config.ShowRoleIndicator && config.RoleIndicatorFloats && !role.IsNone) {
             layout.FloatingIndicator = role;
             layout.IndicatorCells = text.FloatingIndicatorCells(role);
 
@@ -281,7 +282,7 @@ internal sealed unsafe class NameplateController : IDisposable
         }
 
         // Both of our nodes are placed relative to the game's name icon, so it has to be laid out.
-        var needsAnchor = layout.ShowIcon || layout.FloatingIndicator != RoleId.None;
+        var needsAnchor = layout.ShowIcon || !layout.FloatingIndicator.IsNone;
 
         var nativeIcon = handler.NameIconId;
         layout.HasNativeIcon = nativeIcon > 0 && nativeIcon != BlankIconId;
@@ -396,7 +397,7 @@ internal sealed unsafe class NameplateController : IDisposable
         var node = plate.Indicator;
         var role = plate.Layout.FloatingIndicator;
 
-        if (role == RoleId.None) {
+        if (role.IsNone) {
             node->ToggleVisibility(false);
             plate.IndicatorVisible = false;
             return;

@@ -5,6 +5,7 @@ using Dalamud.Plugin;
 using PartyIconsEvolved.Configuration;
 using PartyIconsEvolved.Game;
 using PartyIconsEvolved.Nameplates;
+using PartyIconsEvolved.PartyList;
 using PartyIconsEvolved.Roles;
 using PartyIconsEvolved.Windows;
 
@@ -18,10 +19,12 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ConfigWindow configWindow;
     private readonly ChatRoleListener chatListener;
     private readonly RoleContextMenu contextMenu;
+    private readonly PartyListIndicators partyListIndicators;
 
     internal PluginConfiguration Configuration { get; }
     internal PartyWatcher Party { get; }
     internal RoleManager Roles { get; }
+    internal RoleColors Colors { get; }
     internal NameplateText Text { get; }
     internal NameplateController Nameplates { get; }
 
@@ -34,14 +37,17 @@ public sealed class Plugin : IDalamudPlugin
 
         Party = new PartyWatcher();
         Roles = new RoleManager(Configuration, Party);
+        Colors = new RoleColors(Configuration);
         Text = new NameplateText(Configuration);
         Nameplates = new NameplateController(Configuration, Party, Roles, Text);
         chatListener = new ChatRoleListener(Configuration, Roles);
         contextMenu = new RoleContextMenu(Configuration, Party, Roles);
+        partyListIndicators = new PartyListIndicators(Configuration, Party, Roles, Colors);
 
         configWindow = new ConfigWindow(this);
         windowSystem.AddWindow(configWindow);
 
+        pluginInterface.UiBuilder.Draw += partyListIndicators.Draw;
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
         pluginInterface.UiBuilder.OpenConfigUi += configWindow.Toggle;
         pluginInterface.UiBuilder.OpenMainUi += configWindow.Toggle;
@@ -57,6 +63,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.CommandManager.RemoveHandler(Command);
 
         Service.PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
+        Service.PluginInterface.UiBuilder.Draw -= partyListIndicators.Draw;
         Service.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
         Service.PluginInterface.UiBuilder.OpenMainUi -= configWindow.Toggle;
         windowSystem.RemoveAllWindows();

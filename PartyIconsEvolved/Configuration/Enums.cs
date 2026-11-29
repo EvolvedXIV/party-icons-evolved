@@ -52,9 +52,9 @@ public enum RoleIndicatorPosition
 
 public enum RoleNaming
 {
-    /// <summary>MT OT H1 H2 M1 M2 R1 R2.</summary>
+    /// <summary>MT OT H1-H6 M1-M6 R1-R6.</summary>
     Western,
 
-    /// <summary>MT ST H1 H2 D1 D2 D3 D4.</summary>
+    /// <summary>MT ST H1-H6 D1-D7, with melee and ranged sharing the D slots.</summary>
     Eastern,
 }

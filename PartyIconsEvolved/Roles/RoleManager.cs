@@ -38,6 +38,23 @@ internal sealed class RoleManager : IDisposable
 
     public RoleId GetRole(PlayerKey key) => assignments.GetRole(key);
 
+    /// <summary>The indicator (label and colour) to show for a player, or <see cref="RoleIndicator.None"/>.</summary>
+    public RoleIndicator GetIndicator(PlayerKey key) => assignments.GetIndicator(key);
+
+    /// <summary>The indicator a slot would show for someone of this job role, e.g. for previews.</summary>
+    public RoleIndicator IndicatorFor(RoleId role, RoleCategory jobCategory) =>
+        assignments.IndicatorFor(role, jobCategory);
+
+    /// <summary>The label a slot currently shows, e.g. "MT", "T1" or "D3".</summary>
+    public string Label(RoleId role) => assignments.Label(role);
+
+    /// <summary>The group whose slots the player may take from party chat.</summary>
+    public RoleGroup GetCurrentGroup(PlayerKey key) => assignments.GetCurrentGroup(key);
+
+    /// <summary>The choices a role menu offers for a player, or null for someone without a combat role.</summary>
+    public RoleMenu? BuildMenu(PlayerKey key, RoleCategory jobHint = RoleCategory.None) =>
+        assignments.BuildMenu(key, jobHint);
+
     /// <summary>Whether the player's role was set explicitly rather than derived from their job.</summary>
     public bool IsManual(PlayerKey key) => assignments.IsManual(key);
 
@@ -74,14 +91,16 @@ internal sealed class RoleManager : IDisposable
 
     public void Recalculate()
     {
-        assignments.Resolve(EnumerateParty(), config.AutoAssignRoles);
+        assignments.Resolve(
+            EnumerateParty(),
+            new ResolveOptions(config.AutoAssignRoles, config.UseJobPriority, config.RoleNaming));
         Changed?.Invoke();
     }
 
-    private IEnumerable<(PlayerKey Key, RoleCategory Category)> EnumerateParty()
+    private IEnumerable<PartyEntry> EnumerateParty()
     {
         foreach (var member in party.Members) {
-            yield return (member.Key, JobData.GetCategory(member.JobId));
+            yield return new PartyEntry(member.Key, JobData.GetCategory(member.JobId), member.JobId);
         }
     }
 
