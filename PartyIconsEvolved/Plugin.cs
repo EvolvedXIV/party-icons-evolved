@@ -48,6 +48,7 @@ public sealed class Plugin : IDalamudPlugin
         configWindow = new ConfigWindow(this);
         windowSystem.AddWindow(configWindow);
 
+        pluginInterface.UiBuilder.Draw += partyListIndicators.Draw;
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
         pluginInterface.UiBuilder.OpenConfigUi += configWindow.Toggle;
         pluginInterface.UiBuilder.OpenMainUi += configWindow.Toggle;
@@ -63,6 +64,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.CommandManager.RemoveHandler(Command);
 
         Service.PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
+        Service.PluginInterface.UiBuilder.Draw -= partyListIndicators.Draw;
         Service.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
         Service.PluginInterface.UiBuilder.OpenMainUi -= configWindow.Toggle;
         windowSystem.RemoveAllWindows();
