@@ -61,7 +61,12 @@ public sealed class PluginConfiguration : IPluginConfiguration
     // Role indicators beside the party list.
     public bool PartyListIndicators = true;
     public bool PartyListIgnoreClicksInCombat = true;
-    public float PartyListOffsetX;
+
+    /// <summary>
+    /// How far left of the party list the indicators sit, 0 to 200. At 0 an indicator covers the job icon; the
+    /// default leaves it just clear of the row.
+    /// </summary>
+    public float PartyListDistance = 45f;
 
     /// <summary>
     /// Whether the role indicator has its own size or position. It is then drawn by a separate node instead of
@@ -101,7 +106,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
         RoleIndicatorScale = Math.Clamp(RoleIndicatorScale, 0.25f, 4f);
         RoleIndicatorOffsetX = Math.Clamp(RoleIndicatorOffsetX, -150f, 150f);
         RoleIndicatorOffsetY = Math.Clamp(RoleIndicatorOffsetY, -150f, 150f);
-        PartyListOffsetX = Math.Clamp(PartyListOffsetX, -200f, 200f);
+        PartyListDistance = Math.Clamp(PartyListDistance, 0f, 200f);
     }
 
     public static PluginConfiguration Load()

@@ -55,6 +55,10 @@ internal sealed class RoleManager : IDisposable
     public RoleMenu? BuildMenu(PlayerKey key, RoleCategory jobHint = RoleCategory.None) =>
         assignments.BuildMenu(key, jobHint);
 
+    /// <summary>Whether <see cref="BuildMenu"/> offers a menu for the player, without building it.</summary>
+    public bool HasMenu(PlayerKey key, RoleCategory jobHint = RoleCategory.None) =>
+        assignments.HasMenu(key, jobHint);
+
     /// <summary>Whether the player's role was set explicitly rather than derived from their job.</summary>
     public bool IsManual(PlayerKey key) => assignments.IsManual(key);
 
