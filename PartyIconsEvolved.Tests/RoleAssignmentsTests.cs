@@ -117,6 +117,18 @@ public class RoleAssignmentsTests
         Assert.False(roles.TryGetRole(Player("Crafter"), out _));
         Assert.Equal(RoleId.MT, roles.GetRole(Player("Tank A")));
         Assert.Null(roles.BuildMenu(Player("Crafter")));
+        Assert.False(roles.HasMenu(Player("Crafter")));
+        Assert.True(roles.HasMenu(Player("Tank A")));
+    }
+
+    [Fact]
+    public void JobHintOffersAMenuToSomeoneNotInTheParty()
+    {
+        var roles = Resolved(Party(("Tank A", RoleCategory.Tank)), Auto);
+
+        Assert.False(roles.HasMenu(Player("Stranger")));
+        Assert.True(roles.HasMenu(Player("Stranger"), RoleCategory.Healer));
+        Assert.Equal(RoleGroup.Healer, roles.BuildMenu(Player("Stranger"), RoleCategory.Healer)!.Own.Group);
     }
 
     [Fact]

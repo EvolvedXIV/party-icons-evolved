@@ -210,11 +210,7 @@ internal sealed class RoleAssignments
     /// </summary>
     public RoleMenu? BuildMenu(PlayerKey key, RoleCategory jobHint = RoleCategory.None)
     {
-        var own = GetCurrentGroup(key);
-        if (own == RoleGroup.None) {
-            own = jobHint.GroupFor(Naming);
-        }
-
+        var own = MenuGroup(key, jobHint);
         if (own == RoleGroup.None) {
             return null;
         }
@@ -228,6 +224,16 @@ internal sealed class RoleAssignments
         }
 
         return new RoleMenu(BuildChoices(key, own, current), IsManual(key), others);
+    }
+
+    /// <summary>Whether <see cref="BuildMenu"/> offers a menu for the player, without building it.</summary>
+    public bool HasMenu(PlayerKey key, RoleCategory jobHint = RoleCategory.None) =>
+        MenuGroup(key, jobHint) != RoleGroup.None;
+
+    private RoleGroup MenuGroup(PlayerKey key, RoleCategory jobHint)
+    {
+        var own = GetCurrentGroup(key);
+        return own != RoleGroup.None ? own : jobHint.GroupFor(Naming);
     }
 
     private RoleGroupChoices BuildChoices(PlayerKey key, RoleGroup group, RoleId current)

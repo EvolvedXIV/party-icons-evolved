@@ -46,7 +46,7 @@ party are never touched.
   player's role is changed by hand (*Change Role*) their requests for the new role are accepted.
 - *Right-click*: right-click a party member (in the world or on the party list) → **Role Indicator** → the slots of
   their role, **Automatic**, or **Change Role** → another role → a slot.
-- *Party list*: left-click the indicator beside a member's row (see below) for the same choices.
+- *Party list*: click (left or right) the indicator beside a member's row (see below) for the same choices.
 - *Settings window*: the *Role assignment* tab lists the current party with a dropdown per member.
 
 Roles set by chat or by hand always win over automatic ones, and the rest of the party moves out of the way. They
@@ -55,7 +55,11 @@ are forgotten when you leave the party, or with `/pie reset`.
 **Party list**
 
 - Optionally shows each member's role indicator to the left of their row on the party list, in the same colours
-  and style as on the nameplates. Left-click one to change that member's role.
+  and style as on the nameplates. Click one (left or right) for the same choices as *Right-click* above, in the
+  game's own menu.
+- The indicators are part of the game's party list, so other windows cover them like the rest of the party list.
+  They are only shown when you are in a party, not when playing solo.
+- *Distance* moves them away from the party list (0 to 200); at 0 they cover the job icon.
 - Clicks on an indicator stop there and never target anything behind it. In combat they can be let through
   instead (*Ignore mouse clicks in combat*, on by default), so holding the right mouse button over an indicator
   still turns the camera.

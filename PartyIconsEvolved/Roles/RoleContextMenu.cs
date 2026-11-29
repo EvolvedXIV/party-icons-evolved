@@ -4,19 +4,30 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Gui.ContextMenu;
 using Dalamud.Game.Text;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using PartyIconsEvolved.Configuration;
 using PartyIconsEvolved.Game;
 
 namespace PartyIconsEvolved.Roles;
 
-/// <summary>Adds a "Role Indicator" submenu to the right-click menu of party members.</summary>
+/// <summary>
+/// Adds a "Role Indicator" submenu to the right-click menu of party members, and opens the same choices as a menu
+/// of their own for the party list indicators.
+/// </summary>
 internal sealed class RoleContextMenu : IDisposable
 {
     private const string PartyListAddon = "_PartyList";
 
+    /// <summary>How long a requested role menu waits for the game to open it, in milliseconds.</summary>
+    private const long PendingTimeout = 500;
+
     private readonly PluginConfiguration config;
     private readonly PartyWatcher party;
     private readonly RoleManager roles;
+
+    private PendingMenu? pending;
+
+    private sealed record PendingMenu(PlayerKey Key, RoleCategory JobHint, long Expires);
 
     public RoleContextMenu(PluginConfiguration config, PartyWatcher party, RoleManager roles)
     {
@@ -32,8 +43,51 @@ internal sealed class RoleContextMenu : IDisposable
         Service.ContextMenu.OnMenuOpened -= OnMenuOpened;
     }
 
+    /// <summary>
+    /// Opens the game's own context menu at the mouse cursor with the role choices for a player: the same items as
+    /// their "Role Indicator" submenu, so it looks and behaves exactly like it. The game opens an empty menu and
+    /// Dalamud fills it from <see cref="OnMenuOpened"/>, which also handles the clicks and the submenus.
+    /// </summary>
+    public unsafe bool Open(PlayerKey key, RoleCategory jobHint, uint ownerAddonId)
+    {
+        if (!roles.HasMenu(key, jobHint)) {
+            return false;
+        }
+
+        var agent = AgentContext.Instance();
+        if (agent == null) {
+            return false;
+        }
+
+        // A menu without native items and without a target, so the game adds nothing and other plugins (which
+        // look at the target) have nothing to add either.
+        agent->ClearMenu();
+        agent->ContextMenuTitle.Clear();
+        agent->CurrentContextMenuTarget = null;
+        agent->TargetObjectId.Id = 0xE0000000;
+        agent->TargetContentId = 0;
+        agent->TargetAccountId = 0;
+        agent->TargetName.Clear();
+        agent->TargetHomeWorldId = -1;
+        agent->OpenAtPosition = 0;
+
+        pending = new PendingMenu(key, jobHint, Environment.TickCount64 + PendingTimeout);
+        agent->OpenContextMenuForAddon(ownerAddonId, true);
+        return true;
+    }
+
     private void OnMenuOpened(IMenuOpenedArgs args)
     {
+        if (TakePending() is { } requested) {
+            if (args.MenuType == ContextMenuType.Default && roles.BuildMenu(requested.Key, requested.JobHint) is { } own) {
+                foreach (var item in BuildRoleItems(requested.Key, own)) {
+                    args.AddMenuItem(item);
+                }
+            }
+
+            return;
+        }
+
         if (!config.Enabled || !config.ContextMenu) {
             return;
         }
@@ -69,6 +123,13 @@ internal sealed class RoleContextMenu : IDisposable
                 }
             },
         });
+    }
+
+    private PendingMenu? TakePending()
+    {
+        var requested = pending;
+        pending = null;
+        return requested != null && Environment.TickCount64 <= requested.Expires ? requested : null;
     }
 
     /// <summary>The player's own slots, "Automatic" when set by hand, and "Change Role" for the other roles.</summary>

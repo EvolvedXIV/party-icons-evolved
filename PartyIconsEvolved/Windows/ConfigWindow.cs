@@ -365,7 +365,7 @@ internal sealed class ConfigWindow : Window
 
         changed |= ImGui.Checkbox("Show roles beside the party list", ref config.PartyListIndicators);
         HelpMarker("Shows each member's role indicator to the left of their row on the party list. " +
-                   "Left-click one to change that member's role.\n\n" +
+                   "Click one (left or right) to change that member's role.\n\n" +
                    "Clicks on an indicator stop there, so they never target anything behind it.");
 
         using (ImRaii.PushIndent())
@@ -376,8 +376,8 @@ internal sealed class ConfigWindow : Window
                        "always works.");
 
             ImGui.SetNextItemWidth(ItemWidth);
-            changed |= ImGui.SliderFloat("Horizontal offset##partyList", ref config.PartyListOffsetX, -200f, 200f, "%.0f");
-            HelpMarker("Moves the indicators left (negative) or right (positive).");
+            changed |= ImGui.SliderFloat("Distance##partyList", ref config.PartyListDistance, 0f, 200f, "%.0f");
+            HelpMarker("How far left of the party list the indicators sit. At 0 they cover the job icon.");
         }
 
         return changed;
