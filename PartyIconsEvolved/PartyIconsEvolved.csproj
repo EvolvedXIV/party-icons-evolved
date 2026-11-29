@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
     <PropertyGroup>
-        <Version>1.1.1.0</Version>
+        <Version>1.1.2.0</Version>
         <Description>Native-feeling job icons and raid role indicators on party member nameplates.</Description>
         <PackageProjectUrl>https://github.com/EvolvedXIV/party-icons-evolved</PackageProjectUrl>
         <IsPackable>false</IsPackable>

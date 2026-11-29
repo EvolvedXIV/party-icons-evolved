@@ -42,6 +42,9 @@ internal sealed unsafe class PartyListIndicators : IDisposable
     /// <summary>Space added to the measured text width, so the outline is never clipped.</summary>
     private const ushort Padding = 2;
 
+    /// <summary>Approximate width of one regular letter at <see cref="FontSize"/>, until the text is measured.</summary>
+    private const float PlainLetterWidth = 10f;
+
     /// <summary>
     /// Where the right edge of an indicator is at a distance of 0, from the left edge of the row: covering the job
     /// icon. Each step of the distance setting moves it one unit further left.
@@ -68,6 +71,7 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         public bool HasText;
         public int TextVersion = -1;
         public ushort TextWidth;
+        public bool Measured;
         public PlayerKey Key;
         public RoleCategory JobHint;
         public bool Clickable;
@@ -80,20 +84,24 @@ internal sealed unsafe class PartyListIndicators : IDisposable
     private readonly RoleManager roles;
     private readonly NameplateText text;
     private readonly RoleContextMenu menu;
+    private readonly Func<bool> preview;
 
     private readonly Row[] rows = new Row[MaxRows];
     private readonly List<IAddonEventHandle> eventHandles = [];
     private Stage stage = Stage.WaitingForDraw;
     private bool cursorChanged;
 
+    /// <param name="preview">Whether settings are being previewed, which shows the indicators outside a party.</param>
     public PartyListIndicators(
-        PluginConfiguration config, PartyWatcher party, RoleManager roles, NameplateText text, RoleContextMenu menu)
+        PluginConfiguration config, PartyWatcher party, RoleManager roles, NameplateText text, RoleContextMenu menu,
+        Func<bool> preview)
     {
         this.config = config;
         this.party = party;
         this.roles = roles;
         this.text = text;
         this.menu = menu;
+        this.preview = preview;
 
         for (var i = 0; i < MaxRows; i++) {
             rows[i] = new Row();
@@ -283,8 +291,9 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         var hud = AgentHUD.Instance();
         var root = addon->AtkUnitBase.RootNode;
 
+        var previewing = preview();
         var show = config.Enabled && config.PartyListIndicators && hud != null && root != null &&
-                   !Service.ClientState.IsPvP && IsInParty(hud);
+                   !Service.ClientState.IsPvP && (previewing || IsInParty(hud));
 
         var clickable = !(config.PartyListIgnoreClicksInCombat && Service.Condition[ConditionFlag.InCombat]);
         var count = show ? Math.Min(Math.Min(addon->MemberCount, (int)hud->PartyMemberCount), MaxRows) : 0;
@@ -297,7 +306,7 @@ internal sealed unsafe class PartyListIndicators : IDisposable
                 continue;
             }
 
-            if (i >= count || !TryPlaceRow(addon, hud, root, rootScale, i, row, out var hasMenu)) {
+            if (i >= count || !TryPlaceRow(addon, hud, root, rootScale, i, row, previewing, out var hasMenu)) {
                 collisionChanged |= SetState(row, visible: false, clickable: false);
                 continue;
             }
@@ -325,7 +334,8 @@ internal sealed unsafe class PartyListIndicators : IDisposable
 
     /// <summary>Updates one row's text and position. Returns false if the row shows no indicator.</summary>
     private bool TryPlaceRow(
-        AddonPartyList* addon, AgentHUD* hud, AtkResNode* root, float rootScale, int index, Row row, out bool hasMenu)
+        AddonPartyList* addon, AgentHUD* hud, AtkResNode* root, float rootScale, int index, Row row, bool previewing,
+        out bool hasMenu)
     {
         hasMenu = false;
 
@@ -344,6 +354,12 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         }
 
         var indicator = roles.GetIndicator(key);
+        if (indicator.IsNone && previewing && !party.TryGetMember(key, out _)) {
+            // Not in the party (e.g. Trusts) and so without a role; show a plausible one, as the nameplates do.
+            var slots = jobHint.GroupFor(config.RoleNaming).Slots();
+            indicator = slots.Length > 0 ? roles.IndicatorFor(slots[0], jobHint) : RoleIndicator.None;
+        }
+
         hasMenu = roles.HasMenu(key, jobHint);
         if (indicator.IsNone && !hasMenu) {
             return false;
@@ -354,17 +370,28 @@ internal sealed unsafe class PartyListIndicators : IDisposable
 
         var node = row.Node;
         if (!row.HasText || row.Shown != indicator || row.TextVersion != text.Version) {
-            var bytes = indicator.IsNone ? PlaceholderText : text.GetFloatingIndicator(indicator);
-            ushort width = 0, height = 0;
-            fixed (byte* textPtr = bytes) {
+            fixed (byte* textPtr = TextFor(indicator)) {
                 node->SetText(textPtr);
-                node->GetTextDrawSize(&width, &height, textPtr);
             }
 
             row.Shown = indicator;
             row.TextVersion = text.Version;
-            row.TextWidth = (ushort)(width + Padding);
+            row.TextWidth = EstimateWidth(indicator);
+            row.Measured = false;
             row.HasText = true;
+        }
+
+        // A new node only measures its text once the game has drawn it, so the estimate is used until then.
+        if (!row.Measured) {
+            ushort width = 0, height = 0;
+            fixed (byte* textPtr = TextFor(indicator)) {
+                node->GetTextDrawSize(&width, &height, textPtr);
+            }
+
+            if (width > 0) {
+                row.TextWidth = (ushort)(width + Padding);
+                row.Measured = true;
+            }
         }
 
         // Everything in the party list's own units, relative to its root node.
@@ -378,6 +405,19 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         node->SetScale(rowScale, rowScale);
         node->SetPositionFloat(right - row.TextWidth * rowScale, rowTop);
         return true;
+    }
+
+    private byte[] TextFor(RoleIndicator indicator) =>
+        indicator.IsNone ? PlaceholderText : text.GetFloatingIndicator(indicator);
+
+    /// <summary>The width of an indicator's text from its letters, for before it can be measured.</summary>
+    private ushort EstimateWidth(RoleIndicator indicator)
+    {
+        var letters = indicator.IsNone ? 2 : indicator.Label.Length;
+        var letterWidth = !indicator.IsNone && config.RoleIndicatorStyle == RoleIndicatorStyle.Boxed
+            ? NameplateText.CellWidth
+            : PlainLetterWidth;
+        return (ushort)(letters * letterWidth + Padding);
     }
 
     /// <summary>Shows or hides a node and gives it collision or not. Returns true if its collision changed.</summary>
