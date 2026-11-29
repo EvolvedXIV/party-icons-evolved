@@ -17,6 +17,7 @@
         <Compile Include="../PartyIconsEvolved/Game/PlayerKey.cs" Link="Plugin/PlayerKey.cs" />
         <Compile Include="../PartyIconsEvolved/Roles/RoleId.cs" Link="Plugin/RoleId.cs" />
         <Compile Include="../PartyIconsEvolved/Roles/RoleAssignments.cs" Link="Plugin/RoleAssignments.cs" />
+        <Compile Include="../PartyIconsEvolved/Roles/JobPriority.cs" Link="Plugin/JobPriority.cs" />
         <Compile Include="../PartyIconsEvolved/Nameplates/NameShortener.cs" Link="Plugin/NameShortener.cs" />
     </ItemGroup>
 

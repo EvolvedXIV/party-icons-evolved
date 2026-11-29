@@ -53,10 +53,15 @@ public sealed class PluginConfiguration : IPluginConfiguration
 
     // Role assignment.
     public bool AutoAssignRoles = true;
+    public bool UseJobPriority = true;
     public bool AssignFromChat = true;
-    public bool ChatAliases = true;
     public bool NotifyChatAssignment = true;
     public bool ContextMenu = true;
+
+    // Role indicators beside the party list.
+    public bool PartyListIndicators = true;
+    public bool PartyListIgnoreClicksInCombat = true;
+    public float PartyListOffsetX;
 
     /// <summary>
     /// Whether the role indicator has its own size or position. It is then drawn by a separate node instead of
@@ -96,6 +101,7 @@ public sealed class PluginConfiguration : IPluginConfiguration
         RoleIndicatorScale = Math.Clamp(RoleIndicatorScale, 0.25f, 4f);
         RoleIndicatorOffsetX = Math.Clamp(RoleIndicatorOffsetX, -150f, 150f);
         RoleIndicatorOffsetY = Math.Clamp(RoleIndicatorOffsetY, -150f, 150f);
+        PartyListOffsetX = Math.Clamp(PartyListOffsetX, -200f, 200f);
     }
 
     public static PluginConfiguration Load()

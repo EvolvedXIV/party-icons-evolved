@@ -30,9 +30,9 @@ internal sealed class NameplateText
     private const float PlainLetterWidth = 10f;
 
     private readonly PluginConfiguration config;
-    private readonly Dictionary<(RoleId Role, RoleCategory NameColor), (Payload[] Prefix, Payload[] Suffix)> wraps = new();
-    private readonly Dictionary<RoleId, Payload[]> indicators = new();
-    private readonly Dictionary<RoleId, byte[]> floatingIndicators = new();
+    private readonly Dictionary<(RoleIndicator Indicator, RoleCategory NameColor), (Payload[] Prefix, Payload[] Suffix)> wraps = new();
+    private readonly Dictionary<RoleIndicator, Payload[]> indicators = new();
+    private readonly Dictionary<RoleIndicator, byte[]> floatingIndicators = new();
 
     public NameplateText(PluginConfiguration config)
     {
@@ -52,12 +52,12 @@ internal sealed class NameplateText
     public int Version { get; private set; }
 
     /// <summary>Applies the configured name and role indicator to a nameplate that is being updated.</summary>
-    public void Apply(INamePlateUpdateHandler handler, RoleId role, RoleCategory jobCategory)
+    public void Apply(INamePlateUpdateHandler handler, RoleIndicator role, RoleCategory jobCategory)
     {
-        var indicatorRole = config.ShowRoleIndicator ? role : RoleId.None;
+        var indicatorRole = config.ShowRoleIndicator ? role : RoleIndicator.None;
 
         if (!config.ShowName) {
-            handler.NameParts.Text = indicatorRole != RoleId.None
+            handler.NameParts.Text = !indicatorRole.IsNone
                 ? ToSeString(GetIndicator(indicatorRole))
                 : new SeString(new TextPayload(Placeholder));
             return;
@@ -70,11 +70,11 @@ internal sealed class NameplateText
         // RoleCategory.None doubles as "leave the name colour alone" for the cache key.
         var nameColor = config.NameColor switch
         {
-            NameColorMode.Role => role != RoleId.None ? role.Category() : jobCategory,
+            NameColorMode.Role => !role.IsNone ? role.Color : jobCategory,
             _ => RoleCategory.None,
         };
 
-        if (indicatorRole == RoleId.None && nameColor == RoleCategory.None && config.NameColor != NameColorMode.Custom) {
+        if (indicatorRole.IsNone && nameColor == RoleCategory.None && config.NameColor != NameColorMode.Custom) {
             return;
         }
 
@@ -85,7 +85,7 @@ internal sealed class NameplateText
     /// <summary>
     /// The coloured role indicator as null-terminated game text, for the separate indicator node.
     /// </summary>
-    public byte[] GetFloatingIndicator(RoleId role)
+    public byte[] GetFloatingIndicator(RoleIndicator role)
     {
         if (!floatingIndicators.TryGetValue(role, out var bytes)) {
             var builder = new LuminaSeStringBuilder();
@@ -103,18 +103,17 @@ internal sealed class NameplateText
     /// How many blank character cells to leave in the name text for a floating indicator, so that the name and
     /// the job icon make room for it at its configured size.
     /// </summary>
-    public int FloatingIndicatorCells(RoleId role)
+    public int FloatingIndicatorCells(RoleIndicator role)
     {
-        var letters = role.Label(config.RoleNaming).Length;
+        var letters = role.Label.Length;
         var letterWidth = config.RoleIndicatorStyle == RoleIndicatorStyle.Boxed ? CellWidth : PlainLetterWidth;
         var width = letters * letterWidth * config.RoleIndicatorScale;
         return Math.Max(1, (int)MathF.Round(width / CellWidth));
     }
 
     /// <summary>The indicator as plain characters (boxed glyphs or letters), without colour.</summary>
-    public string IndicatorText(RoleId role)
+    public string IndicatorText(string label)
     {
-        var label = role.Label(config.RoleNaming);
         return config.RoleIndicatorStyle == RoleIndicatorStyle.Boxed ? ToBoxed(label) : label;
     }
 
@@ -164,7 +163,7 @@ internal sealed class NameplateText
         return new SeString(result);
     }
 
-    private (Payload[] Prefix, Payload[] Suffix) GetWrap(RoleId role, RoleCategory nameColor)
+    private (Payload[] Prefix, Payload[] Suffix) GetWrap(RoleIndicator role, RoleCategory nameColor)
     {
         if (wraps.TryGetValue((role, nameColor), out var wrap)) {
             return wrap;
@@ -173,7 +172,7 @@ internal sealed class NameplateText
         var colorName = config.NameColor == NameColorMode.Custom || nameColor != RoleCategory.None;
 
         var prefix = new LuminaSeStringBuilder();
-        if (role != RoleId.None && config.RoleIndicatorPosition == RoleIndicatorPosition.BeforeName) {
+        if (!role.IsNone && config.RoleIndicatorPosition == RoleIndicatorPosition.BeforeName) {
             AppendIndicator(prefix, role);
             prefix.Append(" ");
         }
@@ -187,7 +186,7 @@ internal sealed class NameplateText
             PopNameColor(suffix, nameColor);
         }
 
-        if (role != RoleId.None && config.RoleIndicatorPosition == RoleIndicatorPosition.AfterName) {
+        if (!role.IsNone && config.RoleIndicatorPosition == RoleIndicatorPosition.AfterName) {
             suffix.Append(" ");
             AppendIndicator(suffix, role);
         }
@@ -197,7 +196,7 @@ internal sealed class NameplateText
         return wrap;
     }
 
-    private Payload[] GetIndicator(RoleId role)
+    private Payload[] GetIndicator(RoleIndicator role)
     {
         if (!indicators.TryGetValue(role, out var payloads)) {
             var builder = new LuminaSeStringBuilder();
@@ -213,7 +212,7 @@ internal sealed class NameplateText
     /// Appends the indicator as it appears in the name text: the indicator itself, or blank space of the right
     /// width when the indicator is drawn separately on top of it.
     /// </summary>
-    private void AppendIndicator(LuminaSeStringBuilder builder, RoleId role)
+    private void AppendIndicator(LuminaSeStringBuilder builder, RoleIndicator role)
     {
         if (config.RoleIndicatorFloats) {
             builder.Append(new string(Placeholder[0], FloatingIndicatorCells(role)));
@@ -223,12 +222,12 @@ internal sealed class NameplateText
         }
     }
 
-    private void AppendColoredIndicator(LuminaSeStringBuilder builder, RoleId role)
+    private void AppendColoredIndicator(LuminaSeStringBuilder builder, RoleIndicator role)
     {
-        var category = role.Category();
+        var category = role.Color;
         builder.PushEdgeColorType(IndicatorEdgeUiColor);
         PushRoleColor(builder, category);
-        builder.Append(IndicatorText(role));
+        builder.Append(IndicatorText(role.Label));
         PopRoleColor(builder, category);
         builder.PopEdgeColorType();
     }

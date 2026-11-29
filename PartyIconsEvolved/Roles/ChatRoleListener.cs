@@ -40,7 +40,7 @@ internal sealed class ChatRoleListener : IDisposable
         }
 
         try {
-            if (!RoleExtensions.TryParseRole(message.Message.TextValue, config.ChatAliases, out var role)) {
+            if (!RoleExtensions.TryParseRole(message.Message.TextValue, config.RoleNaming, out var role)) {
                 return;
             }
 
@@ -61,11 +61,24 @@ internal sealed class ChatRoleListener : IDisposable
                 return;
             }
 
+            // A slot of another role (a Summoner asking for MT) needs someone to change their role by hand first.
+            // Players whose job is unknown, e.g. in a cross-world party outside an instance, are taken at their word.
+            var group = roles.GetCurrentGroup(key);
+            if (group != RoleGroup.None && role.Group() != group) {
+                if (config.NotifyChatAssignment) {
+                    Service.ToastGui.ShowQuest(
+                        $"{key.Name}: Different role requested, manual change required in party list",
+                        new QuestToastOptions { DisplayCheckmark = false, PlaySound = true });
+                }
+
+                return;
+            }
+
             roles.Assign(key, role);
 
             if (config.NotifyChatAssignment) {
                 Service.ToastGui.ShowQuest(
-                    $"{key.Name}: {role.Label(config.RoleNaming)}",
+                    $"{key.Name}: {roles.Label(role)}",
                     new QuestToastOptions { DisplayCheckmark = true });
             }
         }

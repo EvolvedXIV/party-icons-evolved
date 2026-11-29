@@ -23,7 +23,7 @@ internal sealed unsafe class PlateState
     public uint LoadedIconId;
 
     public bool IndicatorVisible;
-    public RoleId IndicatorRole;
+    public RoleIndicator IndicatorRole;
     public int IndicatorTextVersion = -1;
 
     public bool ScaleModified;
@@ -44,10 +44,10 @@ internal struct PlateLayout
     public int TitleLine;
 
     /// <summary>
-    /// The role to draw with the separate indicator node, or <see cref="RoleId.None"/> when the indicator is part
+    /// The role to draw with the separate indicator node, or <see cref="RoleIndicator.None"/> when the indicator is part
     /// of the name text (or not shown at all).
     /// </summary>
-    public RoleId FloatingIndicator;
+    public RoleIndicator FloatingIndicator;
 
     /// <summary>How many blank character cells the name text reserves for the floating indicator.</summary>
     public int IndicatorCells;

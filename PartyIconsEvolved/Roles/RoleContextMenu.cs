@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Gui.ContextMenu;
 using Dalamud.Game.Text;
 using PartyIconsEvolved.Configuration;
@@ -45,37 +46,37 @@ internal sealed class RoleContextMenu : IDisposable
             return;
         }
 
+        var jobHint = target.TargetCharacter is { } data
+            ? JobData.GetCategory(data.ClassJob.RowId)
+            : target.TargetObject is ICharacter character
+                ? JobData.GetCategory(character.ClassJob.RowId)
+                : RoleCategory.None;
+
+        if (roles.BuildMenu(key, jobHint) is null) {
+            return;
+        }
+
         var current = roles.GetRole(key);
         args.AddMenuItem(new MenuItem
         {
-            Name = current == RoleId.None
-                ? "Role Indicator"
-                : $"Role Indicator ({current.Label(config.RoleNaming)})",
+            Name = current == RoleId.None ? "Role Indicator" : $"Role Indicator ({roles.Label(current)})",
             PrefixChar = 'R',
             PrefixColor = RoleCategory.Tank.DefaultUiColor(),
             IsSubmenu = true,
-            OnClicked = clicked => clicked.OpenSubmenu(BuildRoleItems(key)),
+            OnClicked = clicked => {
+                if (roles.BuildMenu(key, jobHint) is { } menu) {
+                    clicked.OpenSubmenu(BuildRoleItems(key, menu));
+                }
+            },
         });
     }
 
-    private List<MenuItem> BuildRoleItems(PlayerKey key)
+    /// <summary>The player's own slots, "Automatic" when set by hand, and "Change Role" for the other roles.</summary>
+    private List<MenuItem> BuildRoleItems(PlayerKey key, RoleMenu menu)
     {
-        var current = roles.GetRole(key);
-        var items = new List<MenuItem>(RoleExtensions.AllRoles.Length + 1);
+        var items = SlotItems(key, menu.Own);
 
-        foreach (var role in RoleExtensions.AllRoles) {
-            var label = role.Label(config.RoleNaming);
-            items.Add(new MenuItem
-            {
-                Name = role == current ? $"{label} (current)" : label,
-                PrefixChar = label[0],
-                PrefixColor = role.Category().DefaultUiColor(),
-                Priority = items.Count,
-                OnClicked = _ => roles.Assign(key, role),
-            });
-        }
-
-        if (roles.IsManual(key)) {
+        if (menu.ShowAutomatic) {
             items.Add(new MenuItem
             {
                 Name = "Automatic",
@@ -83,6 +84,55 @@ internal sealed class RoleContextMenu : IDisposable
                 PrefixColor = RoleCategory.None.DefaultUiColor(),
                 Priority = items.Count,
                 OnClicked = _ => roles.Clear(key),
+            });
+        }
+
+        if (menu.Others.Count > 0) {
+            items.Add(new MenuItem
+            {
+                Name = "Change Role",
+                Prefix = SeIconChar.BoxedLetterC,
+                PrefixColor = RoleCategory.None.DefaultUiColor(),
+                Priority = items.Count,
+                IsSubmenu = true,
+                OnClicked = clicked => clicked.OpenSubmenu(BuildGroupItems(key, menu)),
+            });
+        }
+
+        return items;
+    }
+
+    private List<MenuItem> BuildGroupItems(PlayerKey key, RoleMenu menu)
+    {
+        var items = new List<MenuItem>(menu.Others.Count);
+        foreach (var group in menu.Others) {
+            items.Add(new MenuItem
+            {
+                Name = group.Name,
+                PrefixChar = group.Name[0],
+                PrefixColor = group.Group.MenuColor().DefaultUiColor(),
+                Priority = items.Count,
+                IsSubmenu = true,
+                OnClicked = clicked => clicked.OpenSubmenu(SlotItems(key, group)),
+            });
+        }
+
+        return items;
+    }
+
+    private List<MenuItem> SlotItems(PlayerKey key, RoleGroupChoices group)
+    {
+        var items = new List<MenuItem>(group.Choices.Count + 2);
+        var color = group.Group.MenuColor().DefaultUiColor();
+        foreach (var choice in group.Choices) {
+            var role = choice.Role;
+            items.Add(new MenuItem
+            {
+                Name = choice.IsCurrent ? $"{choice.Label} (current)" : choice.Label,
+                PrefixChar = choice.Label[0],
+                PrefixColor = color,
+                Priority = items.Count,
+                OnClicked = _ => roles.Assign(key, role),
             });
         }
 

@@ -53,8 +53,8 @@ internal sealed class ConfigWindow : Window
 
     private static readonly (RoleNaming Value, string Name)[] RoleNamings =
     [
-        (RoleNaming.Western, "MT  OT  H1  H2  M1  M2  R1  R2"),
-        (RoleNaming.Eastern, "MT  ST  H1  H2  D1  D2  D3  D4"),
+        (RoleNaming.Western, "MT  OT  H1-H6  M1-M6  R1-R6"),
+        (RoleNaming.Eastern, "MT  ST  H1-H6  D1-D7"),
     ];
 
     // One job of each role, to show what an icon style looks like: PLD, WHM, DRG, BLM.
@@ -62,7 +62,6 @@ internal sealed class ConfigWindow : Window
 
     private readonly Plugin plugin;
     private readonly PluginConfiguration config;
-    private readonly Dictionary<RoleCategory, Vector4> defaultRoleColors = new();
     private bool unsaved;
 
     public ConfigWindow(Plugin plugin) : base("Party Icons Evolved###PartyIconsEvolvedConfig")
@@ -78,19 +77,6 @@ internal sealed class ConfigWindow : Window
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
 
-        var theme = Service.GameConfig.TryGet(SystemConfigOption.ColorThemeType, out uint themeValue) ? themeValue : 0;
-        var colors = Service.DataManager.GetExcelSheet<UIColor>();
-        foreach (var category in RoleExtensions.AllCategories) {
-            defaultRoleColors[category] = colors.GetRowOrDefault(category.DefaultUiColor()) is { } row
-                ? FromRgba(theme switch
-                {
-                    1 => row.Light,
-                    2 => row.ClassicFF,
-                    3 => row.ClearBlue,
-                    _ => row.Dark,
-                })
-                : Vector4.One;
-        }
     }
 
     public override void OnClose()
@@ -306,7 +292,7 @@ internal sealed class ConfigWindow : Window
             using var id = ImRaii.PushId((int)category);
 
             var custom = config.GetRoleColor(category);
-            var color = custom ?? defaultRoleColors[category];
+            var color = custom ?? plugin.Colors.Default(category);
 
             if (ImGui.ColorEdit4("##color", ref color, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha)) {
                 config.SetRoleColor(category, color with { W = 1f });
@@ -347,21 +333,52 @@ internal sealed class ConfigWindow : Window
 
         changed |= ImGui.Checkbox("Automatically, from job and party list order", ref config.AutoAssignRoles);
         HelpMarker("The first tank on the party list becomes MT, the second OT, and likewise for healers, melee " +
-                   "and ranged. Roles set by chat or by hand always take priority.");
+                   "and ranged, up to six of each. Roles set by chat or by hand always take priority.");
+
+        using (ImRaii.PushIndent())
+        using (ImRaii.Disabled(!config.AutoAssignRoles)) {
+            changed |= ImGui.Checkbox("Use job priority", ref config.UseJobPriority);
+            HelpMarker("Some jobs go first, whatever their place on the party list:\n" +
+                       "- Warrior is MT.\n" +
+                       "- Regen healers (White Mage, Astrologian) are H1, shield healers (Scholar, Sage) H2.\n" +
+                       "- Physical ranged (Bard, Machinist, Dancer) come before magic ranged.\n" +
+                       "- With Eastern labels, melee come first, then physical ranged, then magic ranged.\n" +
+                       "Players of the same kind keep party list order.");
+        }
 
         changed |= ImGui.Checkbox("From party chat", ref config.AssignFromChat);
         HelpMarker("A party member who sends a message that contains only a role, for example \"M1\", " +
-                   "is given that role.");
+                   "is given that role. MT, OT, ST and T1-T6 all work for tanks.\n\n" +
+                   "A role of a different kind (a Summoner asking for MT) is not applied until their role is " +
+                   "changed by hand with \"Change Role\".");
 
         using (ImRaii.PushIndent())
         using (ImRaii.Disabled(!config.AssignFromChat)) {
-            changed |= ImGui.Checkbox("Also accept ST, T1/T2 and D1-D4", ref config.ChatAliases);
             changed |= ImGui.Checkbox("Show a notification", ref config.NotifyChatAssignment);
         }
 
         changed |= ImGui.Checkbox("From the right-click menu", ref config.ContextMenu);
         HelpMarker("Adds \"Role Indicator\" to the menu you get when right-clicking a party member, " +
                    "in the world or on the party list.");
+
+        SectionHeader("Party list");
+
+        changed |= ImGui.Checkbox("Show roles beside the party list", ref config.PartyListIndicators);
+        HelpMarker("Shows each member's role indicator to the left of their row on the party list. " +
+                   "Left-click one to change that member's role.\n\n" +
+                   "Clicks on an indicator stop there, so they never target anything behind it.");
+
+        using (ImRaii.PushIndent())
+        using (ImRaii.Disabled(!config.PartyListIndicators)) {
+            changed |= ImGui.Checkbox("Ignore mouse clicks in combat", ref config.PartyListIgnoreClicksInCombat);
+            HelpMarker("In combat, left and right clicks go straight through the indicators, so holding the right " +
+                       "mouse button over one still turns the camera. Right-clicking a name on the party list " +
+                       "always works.");
+
+            ImGui.SetNextItemWidth(ItemWidth);
+            changed |= ImGui.SliderFloat("Horizontal offset##partyList", ref config.PartyListOffsetX, -200f, 200f, "%.0f");
+            HelpMarker("Moves the indicators left (negative) or right (positive).");
+        }
 
         return changed;
     }
@@ -412,27 +429,48 @@ internal sealed class ConfigWindow : Window
     private void DrawRoleCombo(PlayerKey key)
     {
         var roles = plugin.Roles;
+        var menu = roles.BuildMenu(key);
         var current = roles.GetRole(key);
         var manual = roles.IsManual(key);
 
-        var preview = current == RoleId.None ? "-" : current.Label(config.RoleNaming);
+        var preview = current == RoleId.None ? "-" : roles.Label(current);
         if (!manual && current != RoleId.None) {
             preview += " (auto)";
         }
 
         ImGui.SetNextItemWidth(-1);
-        using var combo = ImRaii.Combo("##role", preview);
-        if (!combo) {
-            return;
-        }
+        using (ImRaii.Disabled(menu is null)) {
+            using var combo = ImRaii.Combo("##role", preview);
+            if (!combo || menu is null) {
+                return;
+            }
 
-        if (ImGui.Selectable("Automatic", !manual)) {
-            roles.Clear(key);
-        }
+            if (ImGui.Selectable("Automatic", !manual)) {
+                roles.Clear(key);
+            }
 
-        foreach (var role in RoleExtensions.AllRoles) {
-            if (ImGui.Selectable(role.Label(config.RoleNaming), manual && role == current)) {
-                roles.Assign(key, role);
+            DrawChoices(key, menu.Own);
+
+            if (menu.Others.Count > 0) {
+                ImGui.Spacing();
+                ImGui.TextDisabled("Change role");
+                ImGui.Separator();
+                foreach (var group in menu.Others) {
+                    using var id = ImRaii.PushId((int)group.Group);
+                    ImGui.TextColored(plugin.Colors.Get(group.Group.MenuColor()), group.Name);
+                    using (ImRaii.PushIndent()) {
+                        DrawChoices(key, group);
+                    }
+                }
+            }
+        }
+    }
+
+    private void DrawChoices(PlayerKey key, RoleGroupChoices group)
+    {
+        foreach (var choice in group.Choices) {
+            if (ImGui.Selectable(choice.Label, choice.IsCurrent && plugin.Roles.IsManual(key))) {
+                plugin.Roles.Assign(key, choice.Role);
             }
         }
     }
@@ -456,15 +494,14 @@ internal sealed class ConfigWindow : Window
 
     private string SampleIndicators(RoleCategory category)
     {
-        var (first, second) = category switch
-        {
-            RoleCategory.Tank => (RoleId.MT, RoleId.OT),
-            RoleCategory.Healer => (RoleId.H1, RoleId.H2),
-            RoleCategory.Melee => (RoleId.M1, RoleId.M2),
-            _ => (RoleId.R1, RoleId.R2),
-        };
+        var slots = category.GroupFor(config.RoleNaming).Slots();
+        if (category == RoleCategory.Ranged && config.RoleNaming == RoleNaming.Eastern) {
+            // Melee take the first D slots in a standard party.
+            slots = slots[2..];
+        }
 
-        return $"{plugin.Text.IndicatorText(first)} {plugin.Text.IndicatorText(second)}";
+        return $"{plugin.Text.IndicatorText(plugin.Roles.Label(slots[0]))} " +
+               $"{plugin.Text.IndicatorText(plugin.Roles.Label(slots[1]))}";
     }
 
     internal void SaveIfNeeded(bool force)
@@ -493,12 +530,6 @@ internal sealed class ConfigWindow : Window
             _ => "unknown",
         };
     }
-
-    private static Vector4 FromRgba(uint rgba) => new(
-        ((rgba >> 24) & 0xFF) / 255f,
-        ((rgba >> 16) & 0xFF) / 255f,
-        ((rgba >> 8) & 0xFF) / 255f,
-        1f);
 
     private static bool EnumCombo<T>(string label, ref T value, (T Value, string Name)[] options) where T : struct, Enum
     {
