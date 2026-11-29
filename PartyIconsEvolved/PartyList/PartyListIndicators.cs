@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Addon.Events;
 using Dalamud.Game.Addon.Events.EventDataTypes;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -26,6 +30,12 @@ namespace PartyIconsEvolved.PartyList;
 /// so any window in front of the party list is also in front of them, and they show the same text (boxed glyphs,
 /// colours, outline) as the nameplates. Clicks on them are handled by the game's UI, so they never reach anything
 /// behind; in combat (if enabled) they lose their collision, which makes them click-through.
+/// </para>
+/// <para>
+/// The game only takes clicks inside the party list's own bounds (the box shown in HUD layout mode), and the
+/// indicators mostly sit outside it. There, a small transparent plugin window is put over the indicator while the
+/// mouse is on it, but only when the game reports no window of its own under the mouse, so game windows in front
+/// of the indicator still get their clicks.
 /// </para>
 /// </summary>
 internal sealed unsafe class PartyListIndicators : IDisposable
@@ -56,6 +66,14 @@ internal sealed unsafe class PartyListIndicators : IDisposable
 
     private const NodeFlags ClickFlags = NodeFlags.RespondToMouse | NodeFlags.HasCollision;
 
+    private const ImGuiWindowFlags HitWindowFlags =
+        ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings |
+        ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove |
+        ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBringToFrontOnFocus;
+
+    /// <summary>The game's context menus; while one is open, it gets the clicks.</summary>
+    private static readonly string[] MenuAddons = ["ContextMenu", "AddonContextSub", "AddonContextMenuTitle"];
+
     private enum Stage
     {
         WaitingForDraw,
@@ -75,6 +93,10 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         public PlayerKey Key;
         public RoleCategory JobHint;
         public bool Clickable;
+
+        /// <summary>The indicator's rectangle in game screen coordinates.</summary>
+        public Vector2 ScreenMin;
+        public Vector2 ScreenMax;
     }
 
     private static readonly byte[] PlaceholderText = BuildPlaceholder();
@@ -90,6 +112,7 @@ internal sealed unsafe class PartyListIndicators : IDisposable
     private readonly List<IAddonEventHandle> eventHandles = [];
     private Stage stage = Stage.WaitingForDraw;
     private bool cursorChanged;
+    private uint addonId;
 
     /// <param name="preview">Whether settings are being previewed, which shows the indicators outside a party.</param>
     public PartyListIndicators(
@@ -299,6 +322,7 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         var count = show ? Math.Min(Math.Min(addon->MemberCount, (int)hud->PartyMemberCount), MaxRows) : 0;
         var rootScale = root != null && root->ScaleX > 0f ? root->ScaleX : 1f;
         var collisionChanged = false;
+        addonId = addon->AtkUnitBase.Id;
 
         for (var i = 0; i < MaxRows; i++) {
             var row = rows[i];
@@ -400,11 +424,103 @@ internal sealed unsafe class PartyListIndicators : IDisposable
         var rowTop = (owner->ScreenY - root->ScreenY) / rootScale;
         var right = rowLeft + (ZeroDistanceRight - config.PartyListDistance) * rowScale;
 
+        var x = right - row.TextWidth * rowScale;
         node->SetWidth(row.TextWidth);
         node->SetHeight(owner->Height);
         node->SetScale(rowScale, rowScale);
-        node->SetPositionFloat(right - row.TextWidth * rowScale, rowTop);
+        node->SetPositionFloat(x, rowTop);
+
+        var origin = new Vector2(root->ScreenX, root->ScreenY);
+        row.ScreenMin = origin + new Vector2(x, rowTop) * rootScale;
+        row.ScreenMax = row.ScreenMin + new Vector2(row.TextWidth, owner->Height) * (rowScale * rootScale);
         return true;
+    }
+
+    /// <summary>
+    /// Call once per frame from the UI builder's draw event. Takes clicks on the part of an indicator that lies
+    /// outside the party list's bounds, where the game does not deliver them to the indicator's node.
+    /// </summary>
+    public void Draw()
+    {
+        if (stage != Stage.Ready || !config.Enabled || !config.PartyListIndicators) {
+            return;
+        }
+
+        try {
+            var mouse = ImGui.GetMousePos() - ImGuiHelpers.MainViewport.Pos;
+            foreach (var row in rows) {
+                if (row.Node != null && row.Clickable && Contains(row, mouse)) {
+                    if (NothingOfTheGameUnderMouse()) {
+                        DrawHitWindow(row);
+                    }
+
+                    return;
+                }
+            }
+        }
+        catch (Exception e) {
+            Service.Log.Error(e, "Could not handle the mouse over a party list indicator");
+        }
+    }
+
+    private static bool Contains(Row row, Vector2 point) =>
+        point.X >= row.ScreenMin.X && point.X < row.ScreenMax.X &&
+        point.Y >= row.ScreenMin.Y && point.Y < row.ScreenMax.Y;
+
+    /// <summary>
+    /// Whether the mouse is over the game world rather than any game window, so that a plugin window there does
+    /// not take a click meant for the game's UI. Inside the party list's bounds the game handles the indicator
+    /// itself, so that counts as a game window too. Nameplates are below every window and do not count.
+    /// </summary>
+    private static bool NothingOfTheGameUnderMouse()
+    {
+        foreach (var name in MenuAddons) {
+            var menuAddon = (AtkUnitBase*)Service.GameGui.GetAddonByName(name).Address;
+            if (menuAddon != null && menuAddon->IsVisible) {
+                return false;
+            }
+        }
+
+        var atkStage = AtkStage.Instance();
+        if (atkStage == null || atkStage->AtkCollisionManager == null) {
+            return false;
+        }
+
+        var hovered = atkStage->AtkCollisionManager->IntersectingAddon;
+        return hovered == null || (nint)hovered == Service.GameGui.GetAddonByName("NamePlate").Address;
+    }
+
+    /// <summary>A transparent window over one indicator that takes its clicks, left or right.</summary>
+    private void DrawHitWindow(Row row)
+    {
+        var min = row.ScreenMin + ImGuiHelpers.MainViewport.Pos;
+        var size = row.ScreenMax - row.ScreenMin;
+
+        ImGui.SetNextWindowPos(min);
+        ImGui.SetNextWindowSize(size);
+
+        using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        using var minSize = ImRaii.PushStyle(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        using var border = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
+
+        if (ImGui.Begin("##pieIndicatorHit", HitWindowFlags)) {
+            // True when a button is released over it, so the whole click stays here and none of it reaches the
+            // menu that opens under the mouse.
+            var clicked = ImGui.InvisibleButton(
+                "##indicator", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight);
+            if (ImGui.IsItemHovered()) {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            }
+
+            if (clicked) {
+                var key = row.Key;
+                var jobHint = row.JobHint;
+                var owner = addonId;
+                Service.Framework.RunOnTick(() => menu.Open(key, jobHint, owner));
+            }
+        }
+
+        ImGui.End();
     }
 
     private byte[] TextFor(RoleIndicator indicator) =>
